@@ -102,8 +102,8 @@ export default {
     const fresh = () => ({
       message: '向右拉开左侧炉门，观察汞表面的变化。', heated: 0, decomposed: 0, heating: false, strong: false, heat: 0,
       read: false, transferred: false, recovered: false,
-      gates: [0, 0], capOff: [false, false], capCarry: [null, null], capMotion: [null, null], sealed: false, valveTurn: 0,
-      spoonHeld: false, spoonCarry: null, spoonPos: null, returnFrom: null, returnT: 0, powder: 'retort', pouring: 0, lastRead: -1, lastRecovery: -1,
+      gates: [0, 0], capOff: [false, false], capCarry: [null, null], capMotion: [null, null], sealed: false, valveTurn: 0, rightTurn: 0,
+      spoonHeld: false, spoonCarry: null, spoonPos: null, spoonZ: null, capZ: [0, 0], returnFrom: null, returnT: 0, powder: 'retort', pouring: 0, lastRead: -1, lastRecovery: -1,
       mixed: false, mix: 0, syringeGas: 0, delivered: 0, drawn: 0, rightSealed: false, dock: 1, connectorPos: null, records: [], demo: false, near: false,
     });
     let S = fresh();
@@ -262,6 +262,9 @@ export default {
     const rightValve=mesh(new THREE.BoxGeometry(.023,.006,.008),paint(0x796552,{keep:true}),rightValveAt.x,rightValveAt.y,.012);
     const rightStem=mesh(new THREE.CylinderGeometry(.003,.003,.014,16),metal,rightValveAt.x,rightValveAt.y,.006);rightStem.rotation.x=Math.PI/2;
     const rightValveTag=tag('旋塞 · 封存氧气','pill');
+    // 两个旋塞的抓取区：以转轴为圆心的一块圆，手柄转到哪都抓得到（不画出来）
+    const pickDisk = (at, z) => { const d = mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.004, 20), new THREE.MeshBasicMaterial({ visible: false }), at.x, at.y, z); d.rotation.x = Math.PI / 2; d.userData.pick = true; return d; };
+    const valvePick = pickDisk(valveAt, 0.023), rightPick = pickDisk(rightValveAt, 0.012);
     const gasDots = Array.from({ length: 40 }, (_, i) => {
       const dot = mesh(new THREE.SphereGeometry(0.0018, 8, 6), paint(i < 8 ? BLUE : 0x939ba6, { keep: true }), 0, 0);
       dot.raycast = () => {};
@@ -304,28 +307,59 @@ export default {
       },
       cap(i, p) {
         if (S.heat > 0.01 || S.heating || S.strong) return status('器材还热着：先把炉门推回去，火灭后会快速冷却。');
-        if (i === 0 && !S.sealed) return status('先向右拖动旋塞手柄，隔开钟罩里的剩余气体，再取下瓶塞。');
+        if (i === 0 && !S.sealed) return status('先转动旋塞手柄关上，隔开钟罩里的剩余气体，再取下瓶塞。');
         S.capMotion[i] = null;
-        S.capCarry[i] = new V(p.x, Math.max(0.009, p.y), 0);
-        S.capOff[i] = S.capCarry[i].distanceTo(capHomes[i]) > 0.015;
+        if (!S.capCarry[i]) S.capZ[i] = caps[i].position.z;          // 刚拿起：从桌上原来的位置出发，深度方向每帧滑向装置那一面（见 update）
+        S.capCarry[i] = new V(p.x, Math.max(0.009, p.y), S.capZ[i]);
+        S.capOff[i] = Math.hypot(S.capCarry[i].x - capHomes[i].x, S.capCarry[i].y - capHomes[i].y) > 0.015;          // 只看上下左右：深度还在往装置那一面滑
       },
       capDrop(i) {
         if (!S.capCarry[i]) return;
-        S.capOff[i] = S.capCarry[i].distanceTo(capHomes[i]) > 0.024;
+        S.capOff[i] = Math.hypot(S.capCarry[i].x - capHomes[i].x, S.capCarry[i].y - capHomes[i].y) > 0.024;
         S.capMotion[i] = { from: S.capCarry[i].clone(), to: (S.capOff[i] ? capRest[i] : capHomes[i]).clone(), t: 0 };
         S.capCarry[i] = null;
       },
-      seal(p) {
-        if (!S.read) return status('先完成加热并关上炉门，冷却后观察记录会自动留下体积。');
-        const turn = THREE.MathUtils.clamp((p.x - valveAt.x) / 0.025, 0, 1);
-        const closed = turn >= 0.995;
-        if (!closed && (S.capOff[0] || S.powder !== 'retort')) return status('取样口已打开，保持旋塞关闭，避免剩余气体与外界连通。');
-        S.valveTurn = closed ? 1 : turn; S.sealed = closed;
+      // 旋塞：按指针绕转轴转过的角度转（反馈 #99：原来只认往右平移）。两个方向都行，转到接近 90° 就吸住关上。
+      // valveSet(i, turn)：i = 0 左（封存剩余气体）/ 1 右（封存氧气）；turn 是带方向的转角（−1 … 1，±1 = 关上）
+      valveSet(i, turn) {
+        if (i === 0) {
+          if (!S.read) { status('先完成加热并关上炉门，冷却后观察记录会自动留下体积。'); return false; }
+          const closed = Math.abs(turn) >= 0.8;
+          if (!closed && S.sealed && (S.capOff[0] || S.powder !== 'retort')) { status('取样口已打开，保持旋塞关闭，避免剩余气体与外界连通。'); return false; }
+          S.valveTurn = closed ? Math.sign(turn) : turn; S.sealed = closed; return true;
+        }
+        if (!S.recovered) { status('先关火冷却并记录收回的氧气，再关闭右侧旋塞。'); return false; }
+        if (S.drawn > 0) return false;
+        const closed = Math.abs(turn) >= 0.8;
+        S.rightTurn = closed ? Math.sign(turn) : turn; S.rightSealed = closed; return true;
       },
+      // 抓在手柄上（离转轴远）：手柄跟着指针绕转轴转过的角度转；按在转轴上往外拨：手柄转向指针那一边
+      valveStart(i, p) {
+        const c = i ? rightValveAt : valveAt, t0 = i ? S.rightTurn : S.valveTurn;
+        const r = p ? Math.hypot(p.x - c.x, p.y - c.y) : 0;
+        S.valveGrab = { i, t0, a0: r >= 0.006 ? Math.atan2(p.y - c.y, p.x - c.x) : null, axis: r < 0.006 };
+      },
+      valveDrag(i, p) {
+        const g = S.valveGrab, c = i ? rightValveAt : valveAt;
+        if (!g || g.i !== i || Math.hypot(p.x - c.x, p.y - c.y) < 0.004) return;          // 离转轴太近，看不出往哪转
+        const a = Math.atan2(p.y - c.y, p.x - c.x), wrap = (d, m) => { while (d > m) d -= 2 * m; while (d < -m) d += 2 * m; return d; };
+        let turn;
+        if (g.axis) turn = g.t0 + wrap(a - ((i ? 0 : valveAngle) + g.t0 * Math.PI / 2), Math.PI / 2) / (Math.PI / 2);          // 手柄两头一样：转向指针，转最近的那一边
+        else { if (g.a0 == null) g.a0 = a; turn = g.t0 + wrap(a - g.a0, Math.PI) / (Math.PI / 2); }
+        A.valveSet(i, THREE.MathUtils.clamp(turn, -1, 1));
+      },
+      valveEnd(i) {
+        S.valveGrab = null;
+        const t = i ? S.rightTurn : S.valveTurn;
+        if (Math.abs(t) < 0.8 && t !== 0 && !(i ? S.rightSealed : S.sealed)) A.valveSet(i, 0);          // 没转到位就松手：弹回开着
+      },
+      seal(p) { A.valveSet(0, p.x - valveAt.x >= 0.022 ? -1 : 0); },          // 给审稿脚本用（tools/audit-lavoisier.mjs）：往右算关上
+      isolate(p) { A.valveSet(1, p.x - rightValveAt.x >= 0.022 ? -1 : 0); },
       spoonDrag(p) {
         S.returnFrom = null;
-        const next = new V(p.x, THREE.MathUtils.clamp(p.y, 0.012, 0.24), 0);
+        const next = new V(p.x, THREE.MathUtils.clamp(p.y, 0.012, 0.24), S.spoonZ);
         const previous = S.spoonCarry || S.spoonPos || SPOON_HOME;
+        if (S.spoonZ == null) S.spoonZ = previous.z;          // 刚拿起：从桌上原来的位置出发，深度方向每帧滑向装置那一面（见 update）
         // 只有从取样口上方进入才允许取样，不让药匙横穿玻璃壁。
         for (let i = 0; i < 2; i++) {
           const m = mouths[i];
@@ -333,6 +367,7 @@ export default {
           if (Math.abs(next.x - m.x) < 0.036 && next.y < m.y && previous.y < m.y && Math.abs(previous.x - m.x) > 0.013) next.y = m.y + 0.008;
           if (!S.capOff[i] && Math.abs(next.x - m.x) < 0.022 && next.y < m.y) next.y = m.y + 0.012;
         }
+        if (mouths.some((m) => Math.abs(next.x - m.x) < 0.036 && next.y < m.y + 0.02)) { S.spoonZ = 0; next.z = 0; }          // 伸进取样口之前先到装置那一面
         S.spoonCarry = next; S.spoonPos = next.clone();
         if (S.powder === 'retort' && S.read && S.sealed && S.capOff[0] && Math.abs(next.x - LEFT) < 0.012 && next.y < 0.12) {
           S.powder = 'spoon'; status('红色粉末已在药匙里。先提起药匙，再移到右侧取样口上方。');
@@ -340,7 +375,7 @@ export default {
       },
       spoonDrop() {
         const p = S.spoonCarry || S.spoonPos;
-        S.spoonHeld = false; S.spoonCarry = null;
+        S.spoonHeld = false; S.spoonCarry = null; S.spoonZ = null;
         if (S.powder === 'small' && p) { S.returnFrom = p.clone(); S.returnT = 0; S.spoonPos = null; }
       },
       read() {
@@ -355,11 +390,6 @@ export default {
         S.lastRecovery = S.decomposed;
         log(['强热后冷却', recovered().toFixed(1) + ' 份氧气', S.decomposed < 1 ? '仍有红色粉末，可继续强热' : '粉末消失，汞重现；氧气与减少量相等']);
         if (S.decomposed >= 1) { S.recovered = true; done('recover'); status('收回 21 份氧气，恰好等于先前减少的量。关闭右侧旋塞封存氧气，再拉出注射器活塞抽取氧气。'); }
-      },
-      isolate(p) {
-        if (!S.recovered) return status('先关火冷却并记录收回的氧气，再关闭右侧旋塞。');
-        if (S.drawn > 0) return;
-        S.rightSealed = p.x >= rightValveAt.x + .022;
       },
       connect(p) {
         if (!S.recovered || !S.rightSealed) return status('先冷却读数，再关闭右侧旋塞，隔开强热容器。');
@@ -400,29 +430,33 @@ export default {
         status('向右拉开左侧炉门，观察汞表面的变化。');
       },
     };
+    const shownTurn = [0, 0];          // 画面上手柄转到哪（点一下时慢慢转过去，拖的时候紧跟）
     const drag = draggable(group, [
       ...gates.map((obj, i) => ({ obj, plane: 'xy', offset: obj.position.z, keepOffset: true,
         hint: '抓住炉门把手，向右拉开加热；向左推回关火', onDrag: p => A.gate(i, p) })),
-      { obj: valve, plane: 'xy', offset: 0.023, keepOffset: true, hint: '向右拖动手柄，转动旋塞 90°，封存剩余气体', onDrag: A.seal },
+      { obj: valvePick, plane: 'xy', offset: 0.023, hint: '转动旋塞手柄，封存剩余气体', onStart: (p) => A.valveStart(0, p), onDrag: (p) => A.valveDrag(0, p), onEnd: () => A.valveEnd(0) },
       ...caps.map((obj, i) => ({ obj, plane: 'xy', keepOffset: true,
         hint: '提起瓶塞放在一旁；加热前拖回取样口', onDrag: p => A.cap(i, p), onEnd: () => A.capDrop(i) })),
       { obj: spoonPick, anchor: spoon, keepOffset: true, plane: 'xy',
         hint: '拿起药匙，从左侧取样口伸入取粉，再提起移到右侧口上方', onStart: () => { S.spoonHeld = true; }, onDrag: A.spoonDrag, onEnd: A.spoonDrop },
-      {obj:rightValve,plane:'xy',offset:.012,keepOffset:true,hint:'向右拖动旋塞，封存收集的氧气',onDrag:A.isolate},
+      { obj: rightPick, plane: 'xy', offset: 0.012, hint: '转动旋塞手柄，封存收集的氧气', onStart: (p) => A.valveStart(1, p), onDrag: (p) => A.valveDrag(1, p), onEnd: () => A.valveEnd(1) },
       {obj:connector,plane:'xy',keepOffset:true,hint:'提起密闭接头，移到左侧钟罩顶部接口',onDrag:A.connect,onEnd:A.connectDrop},
       {obj:plunger,plane:'xy',offset:syringeZ,keepOffset:true,hint:'接右侧向右抽气；接左侧向左推回，注入氧气',onDrag:A.pump},
     ], { tip: tag('', 'pill') });
     const act = demoActs(drag, group);
+    // qa 不用真鼠标跑（还有审稿脚本）时：照真鼠标的做法——按在转轴上，往外拨到目标点
+    const valveRuns = (steps) => { for (const [name, i] of [['封存剩余气体', 0], ['封存氧气', 1]]) { const q = steps.find((x) => x.name === name); if (q) q.run = () => { A.valveStart(i, (i ? rightValveAt : valveAt).clone()); A.valveDrag(i, q.mouse.to()); A.valveEnd(i); }; } return steps; };
+    const arc = (at, z) => Array.from({ length: 7 }, (_, k) => { const a = (k === 0 ? 0 : -k / 6) * Math.PI / 2 * 1.02; return new V(at.x + 0.0125 * Math.cos(a), at.y + 0.0125 * Math.sin(a), z); });          // 老师演示：抓住手柄右端，往下画四分之一圆
     const gateAt = (i, open) => new V((i ? RIGHT : LEFT) + (open ? 0.035 : 0), 0.033, i ? 0.037 : 0.053);
-    const scoopPath = [null, new V(LEFT, 0.19, 0), new V(LEFT, 0.111, 0), new V(LEFT, 0.19, 0), new V(RIGHT, 0.15, 0), new V(RIGHT, 0.13, 0)];
+    const scoopPath = [() => (S.spoonPos || SPOON_HOME).clone(), new V(LEFT, 0.19, 0), new V(LEFT, 0.111, 0), new V(LEFT, 0.19, 0), new V(RIGHT, 0.15, 0), new V(RIGHT, 0.13, 0)];
     const bar = lessonBar({
       look, back, group,
       steps: [
         { id: 'heat', title: '加热汞', todo: '抓住<b>左侧炉门把手</b>向右拉开，观察红色颗粒逐渐生成。', target: () => gates[0] },
         { id: 'read', title: '关火读数', todo: '把<b>左侧炉门</b>向左推回。冷却已加速，稳定后自动留下观察记录。', target: () => gates[0] },
-        { id: 'transfer', title: '取粉末', todo: '向右拖动<b>旋塞手柄</b>转动关闭，提起两侧<b>瓶塞</b>；拿药匙从左口伸入取粉，再提起移到右口上方倒入。', target: () => !S.sealed ? valve : !S.capOff[0] ? caps[0] : !S.capOff[1] ? caps[1] : spoonPick },
+        { id: 'transfer', title: '取粉末', todo: '转动<b>旋塞手柄</b>关上，提起两侧<b>瓶塞</b>；拿药匙从左口伸入取粉，再提起移到右口上方倒入。', target: () => !S.sealed ? valvePick : !S.capOff[0] ? caps[0] : !S.capOff[1] ? caps[1] : spoonPick },
         { id: 'recover', title: '强热粉末', todo: '把右侧<b>瓶塞</b>放回口上，拉开右侧炉门。粉末分解完后推回炉门，冷却比较氧气体积。', target: () => S.capOff[1] ? caps[1] : gates[1] },
-        { id: 'mix', title: '合并气体', todo: '关闭<b>右侧旋塞</b>；向右拉出<b>注射器活塞</b>抽氧气。把<b>接头</b>移到左钟罩顶部，再向左推回活塞，观察气量与液面。', target: () => !S.rightSealed ? rightValve : S.dock===1 && S.syringeGas>=OXYGEN-.01 ? connector : plunger },
+        { id: 'mix', title: '合并气体', todo: '关闭<b>右侧旋塞</b>；向右拉出<b>注射器活塞</b>抽氧气。把<b>接头</b>移到左钟罩顶部，再向左推回活塞，观察气量与液面。', target: () => !S.rightSealed ? rightPick : S.dock===1 && S.syringeGas>=OXYGEN-.01 ? connector : plunger },
         { id: 'why', title: '解释现象', todo: '对照观察记录，解释原先减少的氧气去了哪里。' },
       ],
       reels: { demo: {
@@ -432,13 +466,13 @@ export default {
           { cap: '拉开炉门。加热过程加速呈现，红色颗粒逐渐生成。', dur: 6, during: act.drag(gates[0], gateAt(0, true), {t0: 0.02, t1: 0.15, release: 0.18}) },
           { cap: '推回炉门关火，冷却后记录气体体积：79 份。', dur: 2, during: act.drag(gates[0], gateAt(0, false), {t0: 0.02, t1: 0.3, release: 0.35}) },
           { cap: '封存剩余气体，提起两侧取样口的瓶塞。取样口与阀门是操作示意。', dur: 4,
-            during: act.seq(act.drag(valve, valveAt.clone().add(new V(0.025, 0, 0.023)), {t0: 0.02, t1: 0.2, release: 0.22}), act.drag(caps[0], capRest[0], {t0: 0.25, t1: 0.5, release: 0.52}), act.drag(caps[1], capRest[1], {t0: 0.56, t1: 0.8, release: 0.82})) },
+            during: act.seq(act.path(valvePick, arc(valveAt, 0.023), {t0: 0.02, t1: 0.2, release: 0.22}), act.drag(caps[0], capRest[0], {t0: 0.25, t1: 0.5, release: 0.52}), act.drag(caps[1], capRest[1], {t0: 0.56, t1: 0.8, release: 0.82})) },
           { cap: '药匙从取样口伸入，取起红色粉末，提起后移到小容器口倒入。', dur: 5, during: act.path(spoonPick, scoopPath, {t0: 0.02, t1: 0.75, release: 0.98}) },
           { cap: '塞好右侧瓶塞，再拉开炉门强热。红色粉末减少，汞与氧气重新出现。', dur: 6,
             during: act.seq(act.drag(caps[1], capHomes[1], {t0: 0.02, t1: 0.15, release: 0.17}), act.drag(gates[1], gateAt(1, true), {t0: 0.2, t1: 0.3, release: 0.32})) },
           { cap: '推回炉门，冷却后得到 21 份氧气，恰好等于原来减少的量。', dur: 2, during: act.drag(gates[1], gateAt(1, false), {t0: 0.02, t1: 0.3, release: 0.32}) },
           { cap: '关闭右侧旋塞，隔开强热容器。拉出活塞，将氧气抽入密闭注射器。', dur: 4,
-            during: act.seq(act.drag(rightValve,rightValveAt.clone().add(new V(.025,0,.012)),{t0:.02,t1:.2,release:.22}),act.drag(plunger,new V(.163,syringeY,syringeZ),{t0:.3,t1:.85,release:.9})) },
+            during: act.seq(act.path(rightPick, arc(rightValveAt, 0.012), {t0: .02, t1: .2, release: .22}),act.drag(plunger,new V(.163,syringeY,syringeZ),{t0:.3,t1:.85,release:.9})) },
           { cap: '将自封接头移到左侧钟罩，再推回活塞。氧气经导管进入剩余气体，气量恢复为 100 份。', dur: 5,
             during: act.seq(act.path(connector,[null,ports[1].clone().add(new V(0,.04,0)),ports[0].clone().add(new V(0,.04,0)),ports[0]],{t0:.02,t1:.45,release:.48}),act.drag(plunger,new V(.098,syringeY,syringeZ),{t0:.55,t1:.9,release:.93})) },
         ],
@@ -452,7 +486,9 @@ export default {
       if (S.heat === 0) { A.read(); A.record(); }
       gates.forEach((g,i) => { g.position.x = (i ? RIGHT : LEFT) + S.gates[i] * 0.035; });
       valveTag.loc(group, valveAt.x, valveAt.y + 0.023, 0.025);
-      valve.rotation.z = valveAngle + S.valveTurn * Math.PI / 2;
+      const ease = Math.min(1, dt * (S.valveGrab ? 30 : 9));
+      shownTurn[0] += (S.valveTurn - shownTurn[0]) * ease; shownTurn[1] += (S.rightTurn - shownTurn[1]) * ease;
+      valve.rotation.z = valveAngle + shownTurn[0] * Math.PI / 2;
       caps.forEach((c,i) => {
         const motion = S.capMotion[i];
         if (S.capCarry[i]) c.position.copy(S.capCarry[i]);
@@ -468,6 +504,10 @@ export default {
         } else c.position.copy(S.capOff[i] ? capRest[i] : capHomes[i]);
         c.rotation.z = S.capOff[i] && !S.capCarry[i] ? Math.PI * (motion?.t ?? 1) : 0;
       });
+      // 拿在手里的药匙、瓶塞：深度方向约 0.3 秒滑到装置那一面（x、y 一直跟手）
+      const glide = 1 - Math.exp(-step * 10), slide = (z) => (z < 1e-4 ? 0 : z * (1 - glide));
+      if (S.spoonHeld && S.spoonZ) { S.spoonZ = slide(S.spoonZ); if (S.spoonCarry) S.spoonCarry.z = S.spoonZ; if (S.spoonPos) S.spoonPos.z = S.spoonZ; }
+      caps.forEach((c, i) => { if (S.capCarry[i] && S.capZ[i]) { S.capZ[i] = slide(S.capZ[i]); S.capCarry[i].z = S.capZ[i]; c.position.copy(S.capCarry[i]); } });
       const sp = S.spoonCarry || S.spoonPos;
       spoon.position.copy(sp || SPOON_HOME);
       spoon.rotation.z = sp && Math.abs(sp.x - LEFT) < 0.025 ? THREE.MathUtils.clamp((0.185 - sp.y) / 0.025, 0, 1) * Math.PI / 2 : 0;
@@ -489,7 +529,7 @@ export default {
         grain.visible = !!over && S.powder === 'spoon' && S.pouring > 0.15;
         grain.position.set(RIGHT + Math.sin(i * 2.4) * 0.004, 0.13 - ((time * 3 + i / 12) % 1) * 0.069, Math.cos(i * 2.4) * 0.004);
       });
-      rightValve.rotation.z=S.rightSealed?Math.PI/2:0;
+      rightValve.rotation.z = shownTurn[1] * Math.PI / 2;
       rightValveTag.loc(group,rightValveAt.x,rightValveAt.y+.025,.012);
       connector.position.copy(S.connectorPos || ports[Math.max(0,S.dock)]);
       portCaps.forEach((c,i)=>{c.visible=S.dock!==i;});
@@ -589,10 +629,10 @@ export default {
         audit: { ports, connector, plunger, rightValve, rightValveAt, hose, neck, outlet, valveAt, valve, valveBody, valveStem, airBell, oxygenBell, retort, small, mercury, smallMetal, smallPowder, spoon, caps,
           micro: () => ({ open: mw.isOpen, particles: mw.ctx.mols?.map(m => m.kind) }),
           closeMicro: () => mw.close(), look, back },
-        qa: qaFlow(drag, [
+        qa: valveRuns(qaFlow(drag, [
           { name: '拉开左炉门', drag: gates[0], to: gateAt(0, true), wait: 6 },
           { name: '推回炉门冷却', drag: gates[0], to: gateAt(0, false), wait: 1 },
-          { name: '封存剩余气体', drag: valve, to: valveAt.clone().add(new V(0.025, 0, 0.023)) },
+          { name: '封存剩余气体', drag: valvePick, to: () => { const a = valveAngle - 1.4; return new V(valveAt.x + 0.016 * Math.cos(a), valveAt.y + 0.016 * Math.sin(a), 0.023); } },
           { name: '取左瓶塞', drag: caps[0], to: capRest[0] },
           { name: '取右瓶塞', drag: caps[1], to: capRest[1] },
           { name: '药匙移到左口上方', drag: spoonPick, to: new V(LEFT, 0.19, 0) },
@@ -602,14 +642,14 @@ export default {
           { name: '放回右瓶塞', drag: caps[1], to: capHomes[1] },
           { name: '拉开右炉门', drag: gates[1], to: gateAt(1, true), wait: 5 },
           { name: '关火冷却', drag: gates[1], to: gateAt(1, false), wait: 1 },
-          { name: '封存氧气', drag:rightValve,to:rightValveAt.clone().add(new V(.025,0,.012)) },
+          { name: '封存氧气', drag: rightPick, to: () => new V(rightValveAt.x + 0.016 * Math.cos(-1.4), rightValveAt.y + 0.016 * Math.sin(-1.4), 0.012) },
           { name: '抽取氧气', drag:plunger,to:new V(.163,syringeY,syringeZ) },
           { name: '提起接头', drag:connector,to:ports[1].clone().add(new V(0,.04,0)) },
           { name: '移到左接口上方', drag:connector,to:ports[0].clone().add(new V(0,.04,0)) },
           { name: '接入剩余气体', drag:connector,to:ports[0] },
           { name: '推入氧气', drag:plunger,to:new V(.098,syringeY,syringeZ),wait:1 },
           { name: '回答', run: () => W.question.el.querySelector('button').click() },
-        ]),
+        ])),
       },
     };
   },
