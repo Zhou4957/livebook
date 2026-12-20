@@ -9,7 +9,7 @@
     "predev": "node tools/copy_pdfjs.mjs",
     "dev": "vite",
     "prebuild": "node tools/copy_pdfjs.mjs",
-    "build": "vite build --configLoader native && node tools/build_feedback.mjs",
+    "build": "vite build --configLoader native",
     "preview": "vite preview"
   },
   "dependencies": {

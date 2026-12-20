@@ -24,7 +24,7 @@ export function feedbackButton(context = {}) {
   return h('button', {
     class: 'feedback-entry',
     title: '反馈与建议',
-    onclick: () => location.protocol === 'file:' ? window.open(feedbackUrl(context), '_blank', 'noopener,noreferrer') : openFeedback(context),
+    onclick: () => window.open(feedbackUrl(context), '_blank', 'noopener,noreferrer'),
   }, h('span', { html: context.lesson ? chat : pencil }), h('span', {}, context.lesson ? '反馈' : '反馈与建议'));
 }
 export function lessonCommunity(context) {
