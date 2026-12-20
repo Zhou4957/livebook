@@ -1,0 +1,39 @@
+name: sync-upstream
+
+on:
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Merge upstream and reapply patches
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add upstream https://github.com/derekfuture/livebook.git
+          git fetch upstream main
+          if ! git merge upstream/main --no-edit; then
+            echo 'merge conflict: take upstream version, patches reapplied next'
+            git diff --name-only --diff-filter=U | while read -r f; do git checkout --theirs -- "$f"; done
+            git add -A
+            GIT_EDITOR=true git commit --no-edit
+          fi
+          node scripts/reapply-patches.mjs
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m 'reapply kid-edition patches after upstream sync'
+          fi
+          git push origin main
