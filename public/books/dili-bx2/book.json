@@ -116,26 +116,14 @@
       ]
     },
     {
-      "title": "其他",
-      "page": 124,
-      "sections": [
-        {
-          "title": "中国地理（旧版人教版选修三）",
-          "page": null
-        },
-        {
-          "title": "旅游地理（旧版人教版选修三）",
-          "page": null
-        },
-        {
-          "title": "世界地理（旧版人教版选修三）",
-          "page": null
-        },
-        {
-          "title": "高考复习",
-          "page": null
-        }
-      ]
+      "title": "附录一 本书主要地理词汇中英文对照表",
+      "page": 127,
+      "sections": []
+    },
+    {
+      "title": "附录二 本套书常用地图图例",
+      "page": 128,
+      "sections": []
     }
   ]
 }

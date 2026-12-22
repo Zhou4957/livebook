@@ -31,6 +31,8 @@ npm install
 npm run dev        # http://127.0.0.1:5188
 ```
 
+需要 Node.js 22.13 及以上。
+
 一张活页一个文件，在 `src/lessons/`。做课先读 `docs/design/` 里的 `QUALITY.md` 和这一科的 `DESIGN-<科>.md`，英语阅读的做法在 `.claude/skills/english-reading/`。质检和发布用 `tools/qa.mjs`、`tools/deploy.sh`。
 
 ### 许可

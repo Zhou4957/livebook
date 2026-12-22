@@ -186,6 +186,7 @@ BOOKS = {
         "publisher": "人民教育出版社",
         "pdf": pdf_path("dili-7s"),
         "toc": toc_path("dili-7s"),
+        "appendices": [("附录 本书常用地图图例", 120)],
         "first_body_index": 5,
         "page_offset": 4,
         # 自动查找找错 / 找不到的（印刷页码，取自课本目录页）
@@ -197,6 +198,7 @@ BOOKS = {
         "publisher": "人民教育出版社",
         "pdf": pdf_path("dili-8s"),
         "toc": toc_path("dili-8s"),
+        "appendices": [("附录 本书常用地图图例", 124)],
         "first_body_index": 5,
         "page_offset": 4,
         # 印刷页码，照课本目录页
@@ -211,6 +213,7 @@ BOOKS = {
         "publisher": "人民教育出版社",
         "pdf": pdf_path("dili-8x"),
         "toc": toc_path("dili-8x"),
+        "appendices": [("附录 本书常用地图图例", 111)],
         "first_body_index": 5,
         "page_offset": 4,
         "toc_printed": {"第六章 中国的地理差异": 1, "【跨学科主题学习】了解二十四节气": 9, "第七章 北方地区": 11, "第七章 北方地区/第一节 自然特征与农业": 12,
@@ -226,8 +229,11 @@ BOOKS = {
         "publisher": "人民教育出版社",
         "pdf": pdf_path("dili-bx1"),
         "toc": toc_path("dili-bx1"),
+        "appendices": [("附录一 本书主要地理词汇中英文对照表", 122), ("附录二 本套书常用地图图例", 124)],
         "first_body_index": 5,
         "page_offset": 4,
+        # 印刷页码抄自课本各章、各节、“问题研究”的起始页（每章一行：章首页，后面依次是各节）；tools/geo/toc_check.py 逐条对课本核对
+        "printed_pages": [[1, 2, 8, 14, 21, 25], [27, 28, 34, 42], [45, 46, 50, 57, 63], [65, 66, 76, 79], [81, 82, 88, 96], [99, 100, 106, 110, 114, 120]],
     },
     "dili-bx2": {
         "code": "gb2",
@@ -235,8 +241,13 @@ BOOKS = {
         "publisher": "人民教育出版社",
         "pdf": pdf_path("dili-bx2"),
         "toc": toc_path("dili-bx2"),
+        "appendices": [("附录一 本书主要地理词汇中英文对照表", 123), ("附录二 本套书常用地图图例", 124)],
         "first_body_index": 5,
         "page_offset": 4,
+        # 印刷页码抄自课本各章、各节、“问题研究”的起始页（每章一行：章首页，后面依次是各节）；tools/geo/toc_check.py 逐条对课本核对
+        "printed_pages": [[1, 2, 8, 16, 21], [23, 24, 31, 42, 51], [53, 54, 63, 71, 77], [79, 80, 87, 93], [95, 96, 101, 109, 120]],
+        # 平台目录另附的“其他”（旧版选修三、高考复习）不在这本课本里
+        "exclude_chapters": ["其他"],
     },
     "dili-xb1": {
         "code": "gx1",
@@ -244,8 +255,11 @@ BOOKS = {
         "publisher": "人民教育出版社",
         "pdf": pdf_path("dili-xb1"),
         "toc": toc_path("dili-xb1"),
+        "appendices": [("附录一 本书主要地理词汇中英文对照表", 94), ("附录二 本套书常用地图图例", 96)],
         "first_body_index": 5,
         "page_offset": 4,
+        # 印刷页码抄自课本各章、各节、“问题研究”的起始页（每章一行：章首页，后面依次是各节）；tools/geo/toc_check.py 逐条对课本核对
+        "printed_pages": [[1, 2, 7, 15], [17, 18, 26, 33, 39], [41, 42, 48, 54, 61], [63, 64, 68, 72, 77], [79, 80, 86, 92]],
     },
     "dili-xb2": {
         "code": "gx2",
@@ -253,8 +267,11 @@ BOOKS = {
         "publisher": "人民教育出版社",
         "pdf": pdf_path("dili-xb2"),
         "toc": toc_path("dili-xb2"),
+        "appendices": [("附录一 本书主要地理词汇中英文对照表", 91), ("附录二 本套书常用地图图例", 93)],
         "first_body_index": 5,
         "page_offset": 4,
+        # 印刷页码抄自课本各章、各节、“问题研究”的起始页（每章一行：章首页，后面依次是各节）；tools/geo/toc_check.py 逐条对课本核对
+        "printed_pages": [[1, 2, 7, 14], [17, 18, 23, 31, 37], [39, 40, 49, 57], [59, 60, 69, 76, 83, 89]],
     },
     "shuxue-7s": {
         "code": "m7a",
