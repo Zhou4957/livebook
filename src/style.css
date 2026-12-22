@@ -1246,16 +1246,27 @@ body:not(.mood) .home-link:hover, body:not(.mood) .home-line .feedback-entry:hov
 .home-line .author-chip small { display: none; }
 .home-line .author-chip:hover b { color: #fff3d6; text-decoration: underline; text-underline-offset: 4px; }
 .home-line .author-qr { text-shadow: none; left: -6px; bottom: calc(100% + 12px); }
-/* 交流群卡片：和公众号卡一样竖排居中，在入口正上方；手机上入口在右半边，卡片右对齐免得出屏。
-   宋体那句是愿景；备注的四项：短的三项排一行，最长的交流方向独占一行；项名在上、例子小字在下，不画线、不加底色 */
-.home-group .author-qr { width: 280px; }
-.home-group .group-hope { margin: 12px 0 0; font: 13px/1.7 var(--song); color: #2c3245; }
-.home-group .group-ask { margin: 12px 0 0; font: 12px/1.5 var(--sans); color: #7a6e57; }
-.group-items { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-around; gap: 10px 8px; margin-top: 10px; }
-.group-items div { display: flex; flex-direction: column; align-items: center; }
-.group-items div:last-child { grid-column: 1 / -1; }
-.group-items b { font: 400 13px/1.4 var(--song); color: #2c3245; }
-.group-items span { margin-top: 2px; font: 11px/1.45 var(--sans); color: #a08f72; word-break: keep-all; }
+/* 交流群：书桌上的一张便条，和“从这里开始”那几张同一种纸、同一种楷体。正面写话，翻过来是二维码。
+   在入口正上方；手机上入口在右半边，便条右对齐免得出屏。底下的 ::after 接住便条和入口之间的空，鼠标移上去点按钮时不会收起 */
+.home-group .author-qr { width: 258px; padding: 0; background: none; box-shadow: none; perspective: 1100px; text-align: left; filter: drop-shadow(0 6px 10px rgba(20,12,4,.32)); }
+.home-group .author-qr::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 16px; }
+.group-note { --tilt: -1.6deg; display: grid; transform: rotate(var(--tilt)); transform-style: preserve-3d; transition: transform .6s cubic-bezier(.4,.1,.2,1); }
+.group-note.turned { transform: rotate(1deg) rotateY(180deg); }
+.group-note .face { grid-area: 1 / 1; position: relative; box-sizing: border-box; padding: 20px 6px 9px 17px; color: #2b241c; -webkit-backface-visibility: hidden; backface-visibility: hidden; transition: visibility 0s .23s; }          /* 翻到一半再换面：Safari 不总认 backface-visibility */
+.group-note .face::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(170deg, #f7f0e1, #eee3cb); border-radius: 1px; }
+.home-group .group-note img { width: 132px; height: 132px; padding: 0; background: none; mix-blend-mode: multiply; }          /* 二维码自带的白底融进纸里，不再套一圈白框 */
+.group-note .tape { position: absolute; left: 50%; top: -9px; width: 64px; height: 20px; margin-left: -32px; background: rgba(214,196,150,.72); transform: rotate(-3deg); }
+.group-note .front { display: flex; flex-direction: column; justify-content: center; }
+.group-note .back { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 10px 6px 13px; transform: rotateY(180deg); text-align: center; }
+.group-note:not(.turned) .back, .group-note.turned .front { visibility: hidden; }
+.home-group .group-note p { margin: 0; font: 16px/1.55 "Kaiti SC", "STKaiti", "KaiTi", var(--song); letter-spacing: .02em; color: inherit; }
+.home-group .group-note p + p { margin-top: 7px; }
+.home-group .group-note .group-hi { font-size: 20px; font-weight: 700; line-height: 1.4; }
+.group-note b { font-weight: 700; white-space: nowrap; padding-bottom: 3px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 6' preserveAspectRatio='none'%3E%3Cpath d='M1 3.6C18 1.6 34 2 52 3S84 4.6 99 1.8' fill='none' stroke='%23a33323' stroke-opacity='.7' stroke-width='1.6' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 100% / 100% 6px no-repeat; }          /* 红笔随手划的一道 */
+.group-turn { align-self: flex-end; margin: 3px 10px 0 0; padding: 6px 2px; border: 0; background: none; color: #a33323; font: 700 15px/1.2 "Kaiti SC", "STKaiti", "KaiTi", var(--song); letter-spacing: .04em; cursor: pointer; }
+.group-turn:hover { text-decoration: underline; text-underline-offset: 5px; }
+.home-group .group-note .back p { margin-top: 5px; font-size: 15.5px; line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .group-note, .group-note .face { transition: none; } }
 .home-line .home-group .author-qr { left: 50%; transform: translate(-50%, 6px); }
 .home-line .home-group.open .author-qr { transform: translate(-50%, 0); }
 @media (hover: hover) { .home-line .home-group:hover .author-qr { transform: translate(-50%, 0); } }

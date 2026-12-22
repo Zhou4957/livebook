@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { humanStack, closedScroll, realVolume } from './humanitiesProps.js';
+import { humanStack, humanBundle, closedScroll, realVolume } from './humanitiesProps.js';
 import { humanitiesSubjects, humanitiesBooks, humanitiesHref } from './humanitiesRoute.js';
 import { h } from '../ui/Panel.js';
 import './humanitiesDesk.css';
@@ -8,7 +8,18 @@ import './humanitiesDesk.css';
 // 竖屏时理科在上两排，人文的弧在下面，画卷在最下面。镜头抬高，往下看。
 export function deskArrangement(width, height) {
   const narrow = width / height < 1.17;
-  const L = narrow ? {
+  // 手机竖着拿：理科五摞照原来竖屏的样子摆（间距、旁边的器物都不变），放在近处、画面中间；
+  // 人文在后面一行：左边四科合成的一摞，右边横着打开的手卷，天杆在最右。不让人文压在最前面、把理科挤到顶上。
+  const phone = width / height < 0.75;
+  const L = phone ? {
+    places: { 物理:[-1.0,-2.85,.08], 化学:[.02,-3.0,0], 地理:[1.04,-2.85,-.08], 数学:[-.56,-1.85,.06], 英语:[.6,-1.85,-.06] },
+    // 后一行居中：左边四本书摊成扇形，右边画卷摊开一半（像这几本书旁边的“那件东西”），整行和理科中线对齐。
+    // 四摞单独的书收起来，位置记在扇形那一组上。
+    human: Array(4).fill([-.53,-4.3,0]),
+    bundle: [-.53,-4.3,0],
+    roll: [.95,-4.2,-Math.PI/2,1],          // 画卷的前后中线和扇形（连桌签）对齐，不一高一低
+    hand: true,
+  } : narrow ? {
     places: { 物理:[-1.0,-5.0,.08], 化学:[.02,-5.15,0], 地理:[1.04,-5.0,-.08], 数学:[-.56,-4.0,.06], 英语:[.6,-4.0,-.06] },
     human: [[-.62,-2.3,.3],[-.16,-2.86,.1],[.38,-2.86,-.1],[.84,-2.3,-.3]],
     roll: [.11,-1.62,0,.92],
@@ -17,7 +28,7 @@ export function deskArrangement(width, height) {
     human: [[.15,-2.64,.3],[.63,-3.28,.1],[1.17,-3.28,-.1],[1.65,-2.64,-.3]],
     roll: [.89,-1.98,0,.92],
   };
-  return { ...L, narrow, scale: 1, elevation: narrow ? 42 : 38 };
+  return { ...L, narrow, phone, scale: 1, elevation: phone ? 52 : narrow ? 42 : 38 };
 }
 
 function shelves(subject) {
@@ -57,27 +68,68 @@ export function makeHumanities(group, tentCard) {
     group.add(root);
     return {name, root, stack, human:true, hot:0, shelves:groups, shelf:Math.max(0, shelf)};
   });
+  // 手机竖着拿时，四摞换成合在一起的一摞（每科一本），旁边就是摊开的画；点书、点画都直接进长卷，不再展开书架。
+  const bundleRoot = new THREE.Group();
+  const pile = humanBundle(humanitiesSubjects);
+  bundleRoot.add(pile);
+  const owned = humanitiesSubjects.flatMap(name => humanitiesBooks(name).filter(b => b.subject === name));
+  // 桌签用四科的头一个字，大字看得清；下面一行只说点了会怎样。
+  const bundleSlip = tentCard({ name: '语史音美', line: '', hint: '点一下 · 走进《山河人间》', books: owned, color: '#a44631' }, 30);
+  const pb = pile.userData.box;          // 桌签立在书的正前方，留一点缝，不碰书
+  bundleSlip.scale.setScalar(.9); bundleSlip.position.set((pb.min.x + pb.max.x) / 2, 0, pb.max.z + .1); bundleRoot.add(bundleSlip);
+  bundleRoot.visible = false; group.add(bundleRoot);
+  const bundle = { name: '山河人间', scroll: true, bundle: true, hot: 0, root: bundleRoot };
+  // 手机竖着拿时换成横着打开的手卷：天杆在右，轴往左滚，露出一段山水，卷轴上竖写“山河人间”。
+  // 它只摊开到平时那一截：指着它、点了它飞进去时都不再往左滚，免得轴压到左边的书上。
+  const handRoll = closedScroll(.62, { reach: 1.5, hand: true });
+  const handRoot = new THREE.Group(); handRoot.add(handRoll); handRoot.visible = false; group.add(handRoot);
+  const handScroll = { name:'山河人间', scroll:true, hot:0, root:handRoot, unroll: k => handRoll.userData.unroll(handRoll.userData.reach * k) };
+  handScroll.open = 0;
+  handScroll.tick = () => handScroll.unroll(handScroll.open);
+  // 点了飞进去时对准摊开那一截的正中，取景按它的宽和高（见 Home 里的 openScroll 之后那段）
+  handScroll.view = () => {
+    const d = handRoll.userData.reach * handScroll.open, s = handRoot.scale.x;
+    const center = new THREE.Vector3(0, 0, d / 2).applyAxisAngle(new THREE.Vector3(0, 1, 0), handRoot.rotation.y).multiplyScalar(s).add(handRoot.position);
+    return { center, width: d * s, height: handRoll.userData.length * s };
+  };
+  let handMode = false;
   function arrange(A) {
-    const [rx, rz, ry, rs] = A.roll;
-    scroll.root.position.set(rx, 0, rz); scroll.root.rotation.y = ry; scroll.root.scale.setScalar(rs);
+    handMode = !!A.hand;
+    const [rx, rz, ry, rs] = A.roll, live = handMode ? handRoot : scroll.root;
+    live.position.set(rx, 0, rz); live.rotation.y = ry; live.scale.setScalar(rs);
+    scroll.root.visible = !handMode; handRoot.visible = handMode;
     subjects.forEach((s, i) => {
       const [x, z, yaw] = A.human[i];
       s.x = x; s.z = z; s.yaw = yaw;
       s.root.position.set(x, 0, z); s.root.rotation.y = yaw; s.root.scale.setScalar(1);
+      s.root.visible = !A.bundle;
     });
+    bundleRoot.visible = !!A.bundle;
+    if (A.bundle) { const [bx, bz, by] = A.bundle; bundleRoot.position.set(bx, 0, bz); bundleRoot.rotation.y = by; }
   }
-  const entries = [scroll,...subjects];
+  const entries = [scroll,...subjects,bundle,handScroll];
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  // 手机上没有悬停，卷着就看不出里面是画。手卷一出来就是摊开一半的样子：轴正好滚过两整圈，露出一段山水，
+  // 卷轴上竖写的题签朝上；不先摆一根合着的轴再滚开（合着横放时只是一根看不出是什么的棍子）。
+  // 电脑上照旧：平时合着，指着才滚开。
+  const ease = (t) => t * t * (3 - 2 * t);
+  const unease = (y) => { let lo = 0, hi = 1; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (ease(m) < y) lo = m; else hi = m; } return (lo + hi) / 2; };
+  const HAND_REST = unease(2 * 2 * Math.PI * handRoll.userData.radius / handRoll.userData.reach);          // 滚两整圈，约 0.78，摊开一半左右
+  const settle = () => { handScroll.raw = HAND_REST; handScroll.open = ease(HAND_REST); handScroll.tick(); scroll.raw = scroll.open = 0; scroll.unroll(0); };
+  settle();
   function tick(dt, time, hover, k) {
     for (const s of entries) s.hot += ((s === hover ? 1 : 0) - s.hot)*Math.min(1,dt*9);
     for (const s of subjects) s.stack.userData.fan(reduce.matches ? 0 : s.hot);          // 和理科一样：错开，不抬起
-    const want = reduce.matches ? 0 : hover === scroll ? 1 : subjects.includes(hover) ? .5 : 0;
-    const ease = (t) => t * t * (3 - 2 * t);
-    scroll.raw = (scroll.raw || 0) + (want - (scroll.raw || 0)) * Math.min(1, dt * 4);
-    scroll.open = ease(scroll.raw);
-    scroll.tick(time,scroll.hot,k,reduce.matches);
+    const s = handMode ? handScroll : scroll, rest = handMode ? HAND_REST : 0;
+    const want = reduce.matches ? rest : (hover === s || hover === bundle) && !handMode ? 1 : subjects.includes(hover) ? .5 : rest;
+    if (reduce.matches) s.raw = want;
+    s.raw = (s.raw || 0) + (want - (s.raw || 0)) * Math.min(1, dt * 4);
+    s.open = ease(s.raw);
+    s.tick(time,s.hot,k,reduce.matches);
   }
-  return { entries, scroll, subjects, arrange, tick, reduce };
+  // 首页取的“那一卷画”跟着摆法换：手机竖着拿时是横着的手卷
+  // settle：从长卷退回首页时用，画卷回到平时的样子（电脑上合着，手机上摊开那一截），不播滚动
+  return { entries, get scroll() { return handMode ? handScroll : scroll; }, subjects, arrange, tick, reduce, settle };
 }
 
 // 书仍然在三维桌面上摊开。学段、曲谱版本在桌面上方切换，整科可直接看关系图。

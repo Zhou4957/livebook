@@ -269,12 +269,27 @@ export async function bootHome(stage, { enterBook = null, enterWorld = null } = 
     return { target, dir, dist };
   };
   const corners = (obj) => { obj.updateWorldMatrix(true, true); const b = new THREE.Box3().setFromObject(obj), out = []; for (let i = 0; i < 8; i++) out.push(new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z)); return out; };
+  // 贴着看得见的东西取景：每块网格按它自己的八个角算（斜放的书摞不按外接的方盒子算），
+  // 跳过看不见的（卷轴前面的点击区、收着的展开条）和标了 noFrame 的软影子。
+  // 只在手机竖着拿时用（手机上没有悬停展开）；电脑上照旧按 corners 取景。
+  const shownCorners = (obj) => {
+    obj.updateWorldMatrix(true, true);
+    const out = [];
+    obj.traverseVisible((o) => {
+      if (!o.isMesh || o.material?.visible === false || o.userData.noFrame) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const b = o.geometry.boundingBox;
+      for (let i = 0; i < 8; i++) out.push(new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(o.matrixWorld));
+    });
+    return out.length ? out : corners(obj);
+  };
   const homeShot = (instant = false) => {
     stage.cameraOffsetX = 0;
     const pts = [];
-    for (const s of subjects) { pts.push(...corners(s.card)); if (s.thing) pts.push(...corners(s.thing.userData.body || s.thing)); }
+    const fp = arrangement?.phone ? shownCorners : corners;
+    for (const s of subjects) { pts.push(...fp(s.card)); if (s.thing) pts.push(...fp(s.thing.userData.body || s.thing)); }
     for (const g of items) { const P = stackPose(g), u = g.userData; for (const sx of [-1, 1]) for (const sz of [-1, 1]) pts.push(new THREE.Vector3((sx * u.W) / 2, u.T / 2, (sz * BOOK_H) / 2).applyAxisAngle(Y, P.yaw).add(P.p)); }
-    if (desk) for (const entry of desk.entries) pts.push(...corners(entry.root));
+    if (desk) for (const entry of desk.entries) if (entry.root.visible) pts.push(...fp(entry.root));          // 收起来的不算（手机上的四摞、电脑上合起来的那一摞）
     const el = THREE.MathUtils.degToRad(arrangement?.elevation ?? (tall ? 56 : 36));
     let framing;
     if (sparseDesk) {
@@ -285,6 +300,10 @@ export async function bootHome(stage, { enterBook = null, enterWorld = null } = 
         for (const dx of [-0.46, 0.46]) for (const dy of [0, 0.34]) for (const dz of [-0.33, 0.46]) reference.push(new THREE.Vector3(x + dx, dy, z + dz));
       }
       framing = frame(pts, el, { minDist: frame(reference, el).dist, center: true });
+    } else if (desk && arrangement?.phone) {
+      // 手机竖着拿：桌子先被宽度卡住，竖向会空出一截（细长的手机更多）。那就把俯角往上抬，
+      // 一次 3°，最多抬 12°，直到竖向也铺满——平放的画和封面也更正对着人。书的大小不变。
+      for (let d = 0; d <= 12; d += 3) { framing = fitTight(pts, el + THREE.MathUtils.degToRad(d)); if (framing.fillH >= .95) break; }
     } else framing = desk ? fitTight(pts, el) : frame(pts, el);
     stage.shot({ ...framing, instant, minEl: 0.05 });
   };
@@ -293,10 +312,9 @@ export async function bootHome(stage, { enterBook = null, enterWorld = null } = 
   function fitTight(pts, el) {
     const W = viewport.width, H = viewport.height, cam = new THREE.PerspectiveCamera(stage.camera.fov, W / H, 0.02, 60);
     const side = W * .045;
-    const region = arrangement.narrow ? [24, 110, W - 24, H - 190] : [
-      side, ui.querySelector('.home-top').getBoundingClientRect().bottom + 18,
-      W - side, ui.querySelector('.home-line').getBoundingClientRect().top - 20,
-    ];
+    const top = ui.querySelector('.home-top').getBoundingClientRect().bottom, line = ui.querySelector('.home-line').getBoundingClientRect().top;
+    // 手机竖着拿：按标题栏和页脚的实际位置留边（下面再让开便签），不按固定的 110 / 190 像素，屏幕本来就小，多留的都是空桌面。
+    const region = arrangement.phone ? [24, top + 14, W - 24, line - 16] : arrangement.narrow ? [24, 110, W - 24, H - 190] : [side, top + 18, W - side, line - 20];
     // 矮横屏的便签在右边排成一列，书桌占左侧，不把书挤到便签下方。
     const notes = ui.querySelector('.home-notes');
     const r = notes?.getBoundingClientRect();
@@ -322,7 +340,8 @@ export async function bootHome(stage, { enterBook = null, enterWorld = null } = 
       target.x += ((f.x0 + f.x1) / 2 - (region[0] + region[2]) / 2) * mpp;
       target.z += ((f.y0 + f.y1) / 2 - (region[1] + region[3]) / 2) * mpp / Math.sin(el);
     }
-    return { target, dir, dist: dist * 1.04 };
+    const e = extent();
+    return { target, dir, dist: dist * 1.04, fillH: (e.y1 - e.y0) / (region[3] - region[1]) };
   }
   const fanShot = (s, instant = false) => {
     stage.cameraOffsetX = 0;
@@ -478,7 +497,7 @@ export async function bootHome(stage, { enterBook = null, enterWorld = null } = 
     leaving={scroll:true, start:performance.now(), target:rig.target.clone(), dir:rig.dir.clone(), dist:rig.dist};
     stage.calm=true; stage.resetView(); canvas.style.cursor='';
     ui.classList.add('leaving');
-    mood.focus(desk.scroll.root.position);
+    mood.focus(desk.scroll.view?.().center || desk.scroll.root.position);
   }
   function select(s) {
     if (!s || leaving || landing) return;
@@ -501,7 +520,8 @@ export async function bootHome(stage, { enterBook = null, enterWorld = null } = 
   for (const book of items) owners.set(book.userData.mesh, book.userData.s);
   for (const entry of desk?.entries || []) entry.root.traverse(m=>{ if (m.isMesh) owners.set(m,entry); });
   const surfaces = [...owners.keys()];
-  const pickSubject = () => owners.get(ray.intersectObjects(surfaces, false)[0]?.object);
+  const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };          // 收起来的书摞点不到
+  const pickSubject = () => owners.get(ray.intersectObjects(surfaces, false).find((h) => shown(h.object))?.object);
   const pickBook = () => { const fan = items.filter((g) => g.userData.s === open && g.userData.mode === 'fan'); const hit = ray.intersectObjects(fan.map((g) => g.userData.mesh), false)[0]; return hit ? fan.find((g) => g.userData.mesh === hit.object) : null; };
   const canvas = document.getElementById('c'), ac = new AbortController(), on = { signal: ac.signal };
   canvas.addEventListener('pointermove', (e) => {
@@ -566,7 +586,8 @@ export async function bootHome(stage, { enterBook = null, enterWorld = null } = 
   addEventListener('pageshow', () => {
     if (!leaving?.scroll) return;
     leaving=null; stage.calm=false; ui.classList.remove('leaving');
-    desk.scroll.unroll(0); mood.focus(null); homeShot(true);
+    desk.settle();          // 从长卷退回来：画卷回到平时的样子（电脑上合着，手机上摊开那一截）
+    mood.focus(null); homeShot(true);
   }, on);
   stage.onResize = () => {
     if (leaving) return;
@@ -595,9 +616,11 @@ export async function bootHome(stage, { enterBook = null, enterWorld = null } = 
       const f=travel ? clamp01((performance.now()-travel.start)/1220) : 0;
       desk.tick(dt,time,!open && !leaving ? hoverS : null,smooth(0,.7,f));
       if (travel) {
-        const p=ease(f), root=desk.scroll.root;
-        const end=Math.min(.91,2.52/stage.camera.aspect)*root.scale.x/(2*Math.tan(stage.camera.fov*D2R/2));
-        stage.shot({target:travel.target.clone().lerp(root.position,p),
+        const p=ease(f), root=desk.scroll.root, tan2=2*Math.tan(stage.camera.fov*D2R/2);
+        // 手机上横着的手卷：对准摊开那一截的正中，俯看时让这一截刚好横着占满屏幕（不对准天杆那一头）
+        const view=desk.scroll.view?.(), aimAt=view ? view.center : root.position;
+        const end=view ? Math.max(view.width/stage.camera.aspect, view.height)*1.06/tan2 : Math.min(.91,2.52/stage.camera.aspect)*root.scale.x/tan2;
+        stage.shot({target:travel.target.clone().lerp(aimAt,p),
           dir:travel.dir.clone().lerp(new THREE.Vector3(0,1,.012),p),
           dist:travel.dist*(1-p)+end*p,instant:true});
         if (f===1 && !travel.sent) { travel.sent=true; location.assign(humanitiesHref()); }
@@ -839,11 +862,15 @@ function tentCard(s, lean = 12) {
   const v = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.62); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(110,80,40,.13)'); g.fillStyle = v; g.fillRect(0, 0, W, H);
   g.strokeStyle = 'rgba(90,60,35,.32)'; g.lineWidth = 2; g.strokeRect(14, 14, W - 28, H - 28);
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  g.fillStyle = '#231c16'; g.font = '700 140px "Kaiti SC", "STKaiti", "KaiTi", serif'; g.fillText([...s.name].join(' '), W / 2, 168);
+  // 科目名两字之间空一格；不空格的（四科合成那一摞的“语文·历史·音乐·美术”）放不下时缩小字号
+  const title = s.spaced === false ? s.name : [...s.name].join(' ');
+  g.fillStyle = '#231c16'; g.font = '700 140px "Kaiti SC", "STKaiti", "KaiTi", serif';
+  const tw = g.measureText(title).width; if (tw > W - 90) g.font = `700 ${Math.floor((140 * (W - 90)) / tw)}px "Kaiti SC", "STKaiti", "KaiTi", serif`;
+  g.fillText(title, W / 2, 168);
   g.globalAlpha = 0.85; g.fillStyle = s.color; g.fillRect(W / 2 - 44, 196, 88, 3); g.globalAlpha = 1;
   g.fillStyle = '#7d6b52'; g.font = '44px "Songti SC", "STSong", serif'; g.fillText(s.line ?? `${s.publisher} · ${s.books.length} 册 · ${s.leaves} 张活页`, W / 2, 262);
   g.fillStyle = s.color; g.globalAlpha = 0.8; g.font = '40px "Songti SC", "STSong", serif';          // 点一下会怎样（第一次来的人一看就知道），字小一点、淡一点
-  g.fillText(s.name === '地理' ? '点一下 · 进入地理世界' : s.books.length > 1 ? '点一下 · 展开课本' : '点一下 · 打开课本', W / 2, 322); g.globalAlpha = 1;
+  g.fillText(s.hint ?? (s.name === '地理' ? '点一下 · 进入地理世界' : s.books.length > 1 ? '点一下 · 展开课本' : '点一下 · 打开课本'), W / 2, 322); g.globalAlpha = 1;
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16;
   const card = new THREE.Group();
   const face = new THREE.Mesh(new THREE.PlaneGeometry(CW, CH), new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.16 }));          // 立着的面太阳照得少：自己亮一点，字才清楚
@@ -861,7 +888,7 @@ function tentCard(s, lean = 12) {
   sg.globalCompositeOperation = 'destination-out'; sg.fillStyle = ends; sg.fillRect(0, 0, 256, 64);
   const foot = CH * Math.sin(TILT);          // 正面下沿离折线有多远（往前）
   const contact = new THREE.Mesh(new THREE.PlaneGeometry(CW * 1.03, 0.05), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false }));
-  contact.rotation.x = -Math.PI / 2; contact.position.set(0, 0.0012, foot + 0.025 - 0.004); contact.renderOrder = 1; card.add(contact);
+  contact.rotation.x = -Math.PI / 2; contact.position.set(0, 0.0012, foot + 0.025 - 0.004); contact.renderOrder = 1; contact.userData.noFrame = true; card.add(contact);
   card.userData.face = face;
   return card;
 }
@@ -1233,19 +1260,23 @@ function homeLine(contacts, tools) {
 // 交流群：和公众号小签一样，电脑上悬停、手机上点一下弹出二维码。个人微信码不进仓库，只放在发布目录的 public/brand/wechat-qr.png，
 // 打包时随网站和离线版带上；目录里没有这张图（其他学科的工作目录）就不显示入口
 function groupCard() {
-  const img = h('img', { src: fileUrl('/brand/wechat-qr.png'), width: 132, height: 132, alt: '加入交流群的微信二维码' });
-  // 备注的四项：项名在上，例子用小字写在下面（不连成一句话，免得被整句照抄）
-  const item = (name, eg) => h('div', {}, h('b', {}, name), h('span', {}, eg));
+  const img = h('img', { src: fileUrl('/brand/wechat-qr.png'), width: 128, height: 128, alt: '加入交流群的微信二维码' });
+  // 一张留在书桌上的便条：正面是德里克的话，点“加我微信”翻过来才是二维码——只放二维码，话没人看
+  const note = h('div', { class: 'group-note' },
+    h('div', { class: 'face front' }, h('i', { class: 'tape' }),
+      h('p', { class: 'group-hi' }, '你好，我是德里克。'),
+      h('p', {}, '最近建了一个 AI 教育交流群，', h('br', {}), '欢迎老师和关心孩子学习的你。'),
+      h('p', {}, '加我微信时，简单', h('b', {}, '介绍下自己'), '，', h('br', {}), '再说说', h('b', {}, '想进群交流的内容'), '，', h('br', {}), '不然消息一多，我容易漏掉。', h('br', {}), '看到后，我邀请你进群。'),
+      h('button', { class: 'group-turn', type: 'button', onclick: (e) => { e.stopPropagation(); toggle(true); note.classList.add('turned'); } }, '翻过来，加我微信')),
+    h('div', { class: 'face back' }, img,
+      h('p', {}, '“我是教初中物理的，', h('br', {}), '在用 AI 制作课件，想进群聊聊”'),
+      h('p', {}, '“我是初二家长，', h('br', {}), '想进群交流怎么用 AI 辅导孩子”')));
   const card = h('div', { class: 'home-author home-group' },
-    h('div', { class: 'author-qr', role: 'dialog', 'aria-label': '交流群' }, img,
-      h('p', { class: 'group-hope' }, '希望这里聚集的是', h('br', {}), '愿意主动学习 AI、探索教学新方式，', h('br', {}), '并乐于分享真实实践与思考的朋友。'),
-      h('p', { class: 'group-ask' }, '添加微信时，请简单介绍一下自己。'),
-      h('div', { class: 'group-items' }, item('身份', '教师'), item('学段、学科', '高中物理'),
-        item('AI 使用程度', '日常使用'), item('感兴趣的交流方向', 'AI 辅助教学、互动课件制作、AI 编程、教学创新等'))),
+    h('div', { class: 'author-qr', role: 'dialog', 'aria-label': '交流群' }, note),
     h('button', { class: 'home-link', 'aria-expanded': 'false', onclick: (e) => { e.stopPropagation(); toggle(); } }, '交流群'));
   const toggle = (open = !card.classList.contains('open')) => {
-    card.classList.toggle('open', open);
-    card.querySelector('button').setAttribute('aria-expanded', String(open));
+    card.classList.toggle('open', open); if (!open) note.classList.remove('turned');
+    card.querySelector('.home-link').setAttribute('aria-expanded', String(open));
   };
   addEventListener('pointerdown', (e) => { if (!card.contains(e.target)) toggle(false); });
   img.addEventListener('error', () => { if (card.previousSibling?.classList?.contains('home-sep')) card.previousSibling.remove(); card.remove(); });
