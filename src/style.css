@@ -1265,6 +1265,8 @@ body:not(.mood) .home-link:hover, body:not(.mood) .home-line .feedback-entry:hov
 .group-note b { font-weight: 700; white-space: nowrap; padding-bottom: 3px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 6' preserveAspectRatio='none'%3E%3Cpath d='M1 3.6C18 1.6 34 2 52 3S84 4.6 99 1.8' fill='none' stroke='%23a33323' stroke-opacity='.7' stroke-width='1.6' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 100% / 100% 6px no-repeat; }          /* 红笔随手划的一道 */
 .group-turn { align-self: flex-end; margin: 3px 10px 0 0; padding: 6px 2px; border: 0; background: none; color: #a33323; font: 700 15px/1.2 "Kaiti SC", "STKaiti", "KaiTi", var(--song); letter-spacing: .04em; cursor: pointer; }
 .group-turn:hover { text-decoration: underline; text-underline-offset: 5px; }
+.home-group .group-note .front img { width: 148px; height: 148px; margin: 9px auto 0; }
+.home-group .group-note .group-ask { margin: 6px 0 10px -11px; text-align: center; }
 .home-group .group-note .back p { margin-top: 5px; font-size: 15.5px; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) { .group-note, .group-note .face { transition: none; } }
 .home-line .home-group .author-qr { left: 50%; transform: translate(-50%, 6px); }

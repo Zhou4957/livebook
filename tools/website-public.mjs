@@ -4,6 +4,11 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { coverSizes, checkCovers } from './release-books.mjs';
 
+// 微信群二维码的文件名（失效日期.png），取最晚的一张；没有就是空，首页便条只留个人微信
+export function groupQr(base = 'public/group') {
+  return fs.existsSync(base) ? fs.readdirSync(base).filter(f => /^\d{4}-\d\d-\d\d\.png$/.test(f)).sort().pop() || '' : '';
+}
+
 export function websitePublic(builtAt) {
   let config;
   return {
