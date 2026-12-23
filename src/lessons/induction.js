@@ -77,10 +77,13 @@ export default {
     // 两根连接导线（随导线 ab 一起动）
     const leads = [new THREE.Mesh(new THREE.BufferGeometry(), paint(0x8a2b2b)), new THREE.Mesh(new THREE.BufferGeometry(), paint(0x8a2b2b))];
     leads.forEach((m) => group.add(m));
+    // “沿自身方向移动”：导线顺着自己的方向（x）向一边滑出 2 cm 再滑回原处，引线和 a、b 标签跟着走
+    const slideX = () => (S.slideT > 0 ? Math.sin(Math.PI * (1 - S.slideT / 1.2)) * 0.02 : 0);
     const layout = () => {
-      wireG.position.set(0, S.wy, S.wz);
+      const sx = slideX();
+      wireG.position.set(sx, S.wy, S.wz);
       shoe.position.z = MZ0 + S.mz;
-      const ends = [new THREE.Vector3(-0.09, S.wy, S.wz), new THREE.Vector3(0.09, S.wy, S.wz)];
+      const ends = [new THREE.Vector3(-0.09 + sx, S.wy, S.wz), new THREE.Vector3(0.09 + sx, S.wy, S.wz)];
       G.updateMatrixWorld(); const tgt = posts.map((pp) => group.worldToLocal(pp.getWorldPosition(new THREE.Vector3())).add(new THREE.Vector3(0, 0.004, 0)));
       leads.forEach((m, i) => {
         m.visible = i === 1 || S.closed;
@@ -88,7 +91,7 @@ export default {
         const pts = i === 0 ? [a, a.clone().add(new THREE.Vector3(-0.02, -0.02, -0.02)), new THREE.Vector3(-0.1, 0.003, -0.12), new THREE.Vector3(0.0, 0.003, -0.16), b] : [a, a.clone().add(new THREE.Vector3(0.02, -0.01, -0.02)), new THREE.Vector3(0.1, 0.003, -0.08), b];
         m.geometry.dispose(); m.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.0012, 5, false);
       });
-      tA.loc(group, -0.1, S.wy + 0.01, S.wz); tB.loc(group, 0.1, S.wy + 0.01, S.wz);
+      tA.loc(group, -0.1 + sx, S.wy + 0.01, S.wz); tB.loc(group, 0.1 + sx, S.wy + 0.01, S.wz);
       tN.loc(group, 0.04, GAP_Y1 + 0.02, MZ0 + S.mz); tS.loc(group, 0.04, GAP_Y0 - 0.025, MZ0 + S.mz + MD / 2);
     };
     layout();
@@ -125,7 +128,7 @@ export default {
       update(dt) {
         const h = Math.max(1e-3, Math.min(dt, 1 / 30));
         // 导线相对磁体的速度
-        const pos = new THREE.Vector3(S.slideT > 0 ? Math.sin((1.2 - S.slideT) * 6) * 0.02 : 0, S.wy, S.wz - S.mz);
+        const pos = new THREE.Vector3(slideX(), S.wy, S.wz - S.mz);
         S.slideT = Math.max(0, S.slideT - dt);
         if (!last) last = pos.clone();
         const v = pos.clone().sub(last).divideScalar(h); last.copy(pos);

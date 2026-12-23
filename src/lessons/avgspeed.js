@@ -119,18 +119,28 @@ export default {
     const status = (m) => G?.ui.status(m);
     const release = () => {
       if (S.moving || S.timing) return;
-      S.s = S.start; S.v = 0; S.t = 0; S.watch = 0; S.moving = true; S.timing = true; S.hit = false; G?.ask?.hide();
+      S.s = S.start; S.v = 0; S.t = 0; S.watch = 0; S.moving = true; S.timing = true; S.hit = false; S.last = ''; G?.ask?.hide();      // 上一次的结果清掉，卡片只说这一次
       status('小车下滑了，停表开始走……小车撞上金属片“啪”的一声（听到声音或看到金属片一晃）就<b>点停表</b>。');
     };
     const stopWatch = () => {
       if (!S.timing) { if (!S.moving) { S.watch = 0; S.s = S.start; layout(); status('停表清零了，小车放回原处。'); } return; }
       S.timing = false;
       if (!S.hit) {
-        S.n++; S.last = `第 ${S.n} 次：不采用（车还没到金属片就按了停表）`;
-        G?.tb.add([`第 ${S.n} 次 · 不采用：车还没到金属片就按了停表`, '—', S.watch.toFixed(1), '—']);
-        status(`小车还没到金属片你就按了停表（${S.watch.toFixed(1)} s），这次<b>不采用</b>：测到的不是走完这段路程的时间。等它停下，点停表清零再来。`); return;
+        const early = Math.sqrt((2 * (plateS() - S.start)) / ACC) - S.watch;      // 小车还要多久才撞上金属片
+        S.n++; S.last = `第 ${S.n} 次：不采用（早按了约 ${early.toFixed(1)} s，车还没到金属片）`;
+        G?.tb.add([`第 ${S.n} 次 · 不采用：早按了约 ${early.toFixed(1)} s，车还没到金属片`, '—', S.watch.toFixed(1), '—']);
+        status(`小车还没到金属片你就按了停表（早了约 ${early.toFixed(1)} s），这次<b>不采用</b>：测到的不是走完这段路程的时间。等它停下，点停表清零再来。`); return;
       }
       const late = S.watch - S.hitT;
+      if (late > BAD_LATE) {
+        // 按晚了太多：当场说清楚，不再先问路程和速度
+        const name = S.start > 0 ? '中点释放' : S.plate === 'end' ? '全程' : '上半段';
+        S.n++; S.last = `第 ${S.n} 次 ${name}：不采用（撞上后 ${late.toFixed(1)} s 才按）`;
+        G?.tb.add([`第 ${S.n} 次 · ${name}（不采用：撞上后 ${late.toFixed(1)} s 才按停表，时间多算了 ${late.toFixed(1)} s）`, '—', S.watch.toFixed(1), '—']);
+        status(`停表要在小车<b>撞上金属片的那一刻</b>按下。这次撞上后过了约 ${late.toFixed(1)} s 才按，停表多走了 ${late.toFixed(1)} s，测到的时间偏大，<b>这次不采用</b>。点停表清零，重测一次，看到“啪！”就按。`);
+        return;
+      }
+      S.last = `这一次：t = ${S.watch.toFixed(1)} s（撞上后 ${late.toFixed(1)} s 按下）`;
       G?.record({ s: plateS() - S.start, t: +S.watch.toFixed(1), late });
     };
     const pointer = draggable(incline, [
@@ -147,7 +157,7 @@ export default {
       size: { w: 0.56, d: 0.14, h: 0.12 },
       view: { elev: 14, azim: -6, lookY: 0.4, margin: 1.02 },
       pointer: watchPick,
-      debug: { S },
+      debug: { S, release, stopWatch },
       mount(ui) {
         const out = readout([{ key: 's', label: '路程（刻度尺）', unit: 'm' }, { key: 't', label: '时间（停表）', unit: 's' }, { key: 'v', label: '平均速度 <i>v</i> = <i>s</i>/<i>t</i>', unit: 'm/s', span: true }]);
         const pl = seg('金属片放在', ['斜面底端（测全程 s₁）', '斜面中点（测上半段 s₂）'], (_, k) => { S.plate = k ? 'mid' : 'end'; layout(); });
