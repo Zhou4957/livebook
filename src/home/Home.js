@@ -1257,20 +1257,22 @@ function homeLine(contacts, tools) {
   return h('nav', { class: 'home-line', 'aria-label': '作者与项目' }, row(contacts), sep(), row(tools));
 }
 
-// 交流群：和公众号小签一样，电脑上悬停、手机上点一下弹出二维码。个人微信码不进仓库，只放在发布目录的 public/brand/wechat-qr.png，
-// 打包时随网站和离线版带上；目录里没有这张图（其他学科的工作目录）就不显示入口
+// 交流群：和公众号小签一样，电脑上悬停、手机上点一下弹出。书桌上的一张便条，直接放群二维码（public/group/，7 天过期，每周换），扫了由德里克通过。
+// 群二维码没有、过期或加载不出来，以及离线版：换成个人微信。这时要说清怎么备注，所以正面写话，翻过来才是二维码。
+// 两种二维码都不进仓库，只在发布目录；个人微信那张也没有（其他学科的工作目录）就不显示入口
 function groupCard() {
-  const img = h('img', { src: fileUrl('/brand/wechat-qr.png'), width: 128, height: 128, alt: '加入交流群的微信二维码' });
-  // 一张留在书桌上的便条：正面是德里克的话，点“加我微信”翻过来才是二维码——只放二维码，话没人看
-  const note = h('div', { class: 'group-note' },
-    h('div', { class: 'face front' }, h('i', { class: 'tape' }),
-      h('p', { class: 'group-hi' }, '你好，我是德里克。'),
-      h('p', {}, '最近建了一个 AI 教育交流群，', h('br', {}), '欢迎老师和关心孩子学习的你。'),
+  const file = typeof __GROUP_QR__ === 'undefined' ? '' : __GROUP_QR__;
+  const hello = () => [h('i', { class: 'tape' }), h('p', { class: 'group-hi' }, '你好，我是德里克。'),
+    h('p', {}, '最近建了一个 AI 教育交流群，', h('br', {}), '欢迎老师和关心孩子学习的你。')];
+  const note = h('div', { class: 'group-note' });
+  const byFriend = () => note.replaceChildren(
+    h('div', { class: 'face front' }, ...hello(),
       h('p', {}, '加我微信时，简单', h('b', {}, '介绍下自己'), '，', h('br', {}), '再说说', h('b', {}, '想进群交流的内容'), '，', h('br', {}), '不然消息一多，我容易漏掉。', h('br', {}), '看到后，我邀请你进群。'),
       h('button', { class: 'group-turn', type: 'button', onclick: (e) => { e.stopPropagation(); toggle(true); note.classList.add('turned'); } }, '翻过来，加我微信')),
-    h('div', { class: 'face back' }, img,
+    h('div', { class: 'face back' }, h('img', { src: fileUrl('/brand/wechat-qr.png'), width: 132, height: 132, alt: '德里克的微信二维码', onerror: gone }),
       h('p', {}, '“我是教初中物理的，', h('br', {}), '在用 AI 制作课件，想进群聊聊”'),
       h('p', {}, '“我是初二家长，', h('br', {}), '想进群交流怎么用 AI 辅导孩子”')));
+  const gone = () => { if (card.previousSibling?.classList?.contains('home-sep')) card.previousSibling.remove(); card.remove(); };
   const card = h('div', { class: 'home-author home-group' },
     h('div', { class: 'author-qr', role: 'dialog', 'aria-label': '交流群' }, note),
     h('button', { class: 'home-link', 'aria-expanded': 'false', onclick: (e) => { e.stopPropagation(); toggle(); } }, '交流群'));
@@ -1279,7 +1281,10 @@ function groupCard() {
     card.querySelector('.home-link').setAttribute('aria-expanded', String(open));
   };
   addEventListener('pointerdown', (e) => { if (!card.contains(e.target)) toggle(false); });
-  img.addEventListener('error', () => { if (card.previousSibling?.classList?.contains('home-sep')) card.previousSibling.remove(); card.remove(); });
+  if (file && Date.now() < Date.parse(file.slice(0, 10) + 'T00:00:00+08:00')) note.append(h('div', { class: 'face front' }, ...hello(),
+    h('img', { src: '/group/' + file, width: 144, height: 144, alt: 'AI 教育交流群的微信二维码', onerror: byFriend }),
+    h('p', { class: 'group-ask' }, '申请时希望可以简单', h('b', {}, '介绍下自己'), h('br', {}), '和', h('b', {}, '想进群交流的内容'), '。')));
+  else byFriend();
   return card;
 }
 

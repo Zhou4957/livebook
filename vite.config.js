@@ -1,4 +1,4 @@
-import { websitePublic } from './tools/website-public.mjs';
+import { websitePublic, groupQr } from './tools/website-public.mjs';
 import { humanitiesSite } from './tools/humanities-site.mjs';
 import { defineConfig } from 'vite';
 import { offlineData } from './tools/offline_data.mjs';
@@ -12,7 +12,8 @@ const target = ['chrome87', 'edge88', 'firefox78', 'safari15', 'ios15'];
 const builtAt = new Date().toISOString();
 
 export default defineConfig(({ mode, command }) => ({
-  define: { __APP_BUILD__: JSON.stringify(builtAt) },
+  // 群二维码会过期，离线版下载走就换不了，所以不带
+  define: { __APP_BUILD__: JSON.stringify(builtAt), __GROUP_QR__: JSON.stringify(mode === 'offline' ? '' : groupQr()) },
   server: { port: 5188, host: '127.0.0.1' },
   plugins: [
     mode !== 'offline' && websitePublic(builtAt),
