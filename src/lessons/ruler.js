@@ -30,7 +30,9 @@ export default {
     eraser.material = paint(0xf6a3a8);
     eraser.position.set(0, 0.006, 0);
     group.add(eraser);
-    const ruler = rulerMesh({ length: 0.16, width: 0.028, thick: THICK, divisions: 150, every: 10, labelEvery: 10 });
+    // 15 cm 的刻度正好画 15 cm 长（1 mm 就是 1 mm），两端各留 6 mm，0 和 15 两个数字不被尺边切掉
+    const PAD = 0.006, RL = 0.15 + 2 * PAD;
+    const ruler = rulerMesh({ length: RL, width: 0.028, thick: THICK, divisions: 150, every: 10, labelEvery: 10, pad: PAD });
     group.add(ruler);
     // 眼睛
     const eye = new THREE.Group();
@@ -45,8 +47,8 @@ export default {
 
     const S = { offset: 0.035, eyeAng: 0, tilt: false, reads: [], aligned: false };
     let G = null;
-    // 尺的局部：x = −0.075 处是 0 刻度（刻度从左端 8/4096 处开始，近似）
-    const zeroX = () => ruler.position.x - 0.08 + 0.16 * (8 / 4096);
+    // 0 刻度在尺的左端往里 PAD 处
+    const zeroX = () => ruler.position.x - RL / 2 + PAD;
 
     const reading = () => {
       // 物体右端对着的刻度（cm）；斜着看时，因为尺有厚度，读数偏差 = 厚度 × tan(视线偏角)

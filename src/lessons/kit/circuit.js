@@ -591,7 +591,7 @@ export function meterPart(name, { type = 'A', ranges } = {}) {
         { a: String(ranges[1]), b: '-', R: type === 'A' ? rInt * 0.2 : rInt },
       ];
     },
-    read(bs) {
+    read(bs, circuit) {
       // 读数：通过哪个量程端子的电流（电流表）/ 量程端子与 '-' 之间的电压（电压表）
       const [b0, b1] = bs;
       if (type === 'A') {
@@ -605,9 +605,14 @@ export function meterPart(name, { type = 'A', ranges } = {}) {
         this.value = this.used === 0 ? u0 : u1;
         if (c0 < 1e-12 && c1 < 1e-12) this.value = 0;
       }
+      // 整个电路里没有电流（开关断开、电路没接通）：求解器只剩悬空节点上 1e-8 A 量级的漏电流，量程靠电流大小猜不出来，
+      // 正负也没意义。这时量程按实际接着线的那个接线柱定，也不算接反。只要电路里有电流，下面一切照旧。
+      const wired = circuit?.wires && [0, 1].filter((k) => circuit.wires.some((w) => w.a === `${name}.${ranges[k]}` || w.b === `${name}.${ranges[k]}`));
+      const dead = wired?.length === 1 && circuit.branches?.every((b) => Math.abs(b.I) < 1e-6);
+      if (dead) this.used = wired[0];
       const range = ranges[this.used];
       this.range = range;
-      this.reverse = this.value < -1e-6;
+      this.reverse = !dead && this.value < -1e-6;
       this.over = Math.abs(this.value) > range * 1.02;
       this.reading = Math.max(-0.08 * range, Math.min(range * 1.12, this.value));
     },

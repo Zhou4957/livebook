@@ -69,7 +69,14 @@ export default {
     // 线圈在 xz 平面里（θ = 0 时水平），转轴沿 z
     side(0.05, wm, -0.035, 0, 0, Math.PI / 2);        // ab 边（深色）
     side(0.05, wm2, 0.035, 0, 0, Math.PI / 2);        // cd 边（浅色）
-    side(0.07, wm, 0, 0, -0.025, 0, Math.PI / 2); side(0.07, wm2, 0, 0, 0.025, 0, Math.PI / 2);
+    side(0.07, wm, 0, 0, -0.025, 0, Math.PI / 2);
+    // 前边在中间断开：线圈的两个头从这里引出（电流从这里进出）
+    side(0.029, wm2, -0.0205, 0, 0.025, 0, Math.PI / 2); side(0.029, wm2, 0.0205, 0, 0.025, 0, Math.PI / 2);
+    // 引线跟着线圈转。装换向器：两个头各接一个半环（x > 0 的半环接 cd 边那一头）；
+    // 没有换向器：两个头顺着转轴引到前面，分别接两根电源线
+    const lead = (pts) => { const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 12, 0.0012, 6, false), wm2); coil.add(m); return m; };
+    const toComm = [-1, 1].map((sx) => lead([[sx * 0.006, 0, 0.025], [sx * 0.006, 0, 0.04], [sx * 0.006, 0, 0.0515]]));
+    const toWires = [-1, 1].map((sx) => lead([[sx * 0.006, 0, 0.025], [sx * 0.004, 0, 0.04], [sx * 0.002, 0, 0.06], [sx * 0.002, 0, 0.08]]));
     const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.0012, 0.0012, 0.12, 6), paint(0x8f99a8)); axle.rotation.x = Math.PI / 2; axle.position.set(0, 0.045, 0.02);
     // 换向器：两个半环
     const comm = new THREE.Group(); comm.position.set(0, 0.045, 0.055);
@@ -85,6 +92,7 @@ export default {
       if (S.comm) { comm.position.set(0, 0.045, 0.055); comm.rotation.set(0, 0, S.th); }
       else { comm.position.set(0.045, 0.006, 0.07); comm.rotation.set(Math.PI / 2, 0, 0); }
       brushes.forEach((b) => (b.visible = S.comm));
+      toComm.forEach((m) => (m.visible = S.comm)); toWires.forEach((m) => (m.visible = !S.comm));
       commPick.position.copy(comm.position);
       tComm.loc(group, comm.position.x, comm.position.y + 0.018, comm.position.z).text(S.comm || S.scene !== 'coil' ? '' : '换向器');
     };
@@ -108,8 +116,16 @@ export default {
     setScene('rod');
 
     const toggle = () => { sw.closed = !sw.closed; S.on = sw.closed; if (S.on) status(S.scene === 'rod' ? '通电了：导体棒受到力的作用，沿导轨滚动起来。' : '通电了，看线圈怎样转。'); };
-    const flipI = () => { W?.dropDir?.(); S.Iflip *= -1; bat.group.rotation.y = S.Iflip > 0 ? 0 : Math.PI; status('电源正负极对调了：导体棒中的电流方向反过来。'); S.dirty = true; };
-    const flipB = () => { W?.dropDir?.(); S.Bflip *= -1; armT.material = S.Bflip > 0 ? armMat.top : armMat.bot; armB.material = S.Bflip > 0 ? armMat.bot : armMat.top; status('蹄形磁体的上下磁极调换了：磁场方向反过来。'); S.dirty = true; };
+    const flipI = () => { W?.dropDir?.(); S.Iflip *= -1; bat.group.rotation.y = S.Iflip > 0 ? 0 : Math.PI; status(S.scene === 'rod' ? '电源正负极对调了：导体棒中的电流方向反过来。' : '电源正负极对调了：线圈中的电流方向反过来。'); S.dirty = true; };
+    // 磁极调换：两个场景共用一个磁场方向（Bflip）；场景二的两块磁体 N、S 对调
+    const poleMat = [poleN.material, poleS.material];
+    const flipB = () => {
+      W?.dropDir?.(); S.Bflip *= -1;
+      armT.material = S.Bflip > 0 ? armMat.top : armMat.bot; armB.material = S.Bflip > 0 ? armMat.bot : armMat.top;
+      poleN.material = poleMat[S.Bflip > 0 ? 0 : 1]; poleS.material = poleMat[S.Bflip > 0 ? 1 : 0];
+      status(S.scene === 'rod' ? '蹄形磁体的上下磁极调换了：磁场方向反过来。' : '两块磁体的 N、S 极对调了：磁场方向反过来。');
+      S.dirty = true;
+    };
     let th0 = null;
     const pointer = draggable(group, [
       { obj: rod, plane: 'xz', offset: 0.022, keepOffset: true, hint: '拖导体棒，放回导轨中间', enabled: () => S.scene === 'rod', onDrag: (p) => { S.rodZ = clamp(p.z - 0.01, -0.07, 0.07); S.rodV = 0; } },
@@ -118,6 +134,8 @@ export default {
       { obj: sw.group, hint: () => (sw.closed ? '点一下：断开' : '点一下：闭合开关'), onTap: toggle },
       { obj: bat.group, hint: '点一下：电源正负极对调', onTap: flipI },
       { obj: shoe, hint: '点一下：上下磁极调换', enabled: () => S.scene === 'rod', onTap: flipB },
+      { obj: poleN, hint: '点一下：N、S 极对调', enabled: () => S.scene === 'coil', onTap: flipB },
+      { obj: poleS, hint: '点一下：N、S 极对调', enabled: () => S.scene === 'coil', onTap: flipB },
       { obj: commPick, hint: () => (S.comm ? '点一下：拆下换向器' : '点一下：把换向器装到转轴上'), enabled: () => S.scene === 'coil', onTap: () => S.scene === 'coil' && setComm(!S.comm) },
     ] });
 
@@ -143,7 +161,7 @@ export default {
           } else if (ans !== pend.dir) return ui.status('再看看导体棒往哪边滚（可以把它放回中间再试一次）。');
           if (!pend.cmp) {
             const { key, dir } = pend;
-            tb.add([key[0] === '-' ? '<i>b</i> → <i>a</i>（对调）' : '<i>a</i> → <i>b</i>', key.endsWith('-1') ? '上 S 下 N（调换）' : '上 N 下 S', dir > 0 ? '向外' : '向里']);
+            tb.add([key[0] === '-' ? '<i>a</i> → <i>b</i>（对调）' : '<i>b</i> → <i>a</i>', key.endsWith('-1') ? '上 S 下 N（调换）' : '上 N 下 S', dir > 0 ? '向外' : '向里']);
             W.goal.done('move'); if (key === '-11') W.goal.done('revI'); if (key === '1-1') W.goal.done('revB');
             if (key === '-1-1' && S.first) {
               pend = { cmp: true, same: S.first === dir };
@@ -159,14 +177,15 @@ export default {
         } })));
         dirQ.el.hidden = true;
         ui.controls.prepend(dirQ.el);
-        W = { dropDir: () => { if (pend && !pend.cmp) { S.seen.delete(pend.key); pend = null; dirQ.el.hidden = true; } }, asking: () => !!pend, askDir: (key, dir) => { pend = { key, dir }; dirQ.el.hidden = false; ui.status(`电流${key[0] === '-' ? '从 b 到 a' : '从 a 到 b'}，磁场${key.endsWith('-1') ? '上 S 下 N' : '上 N 下 S'}。导体棒往哪边滚？`); }, syncComm: () => cm.set(S.comm ? 1 : 0), status: (m) => ui.status(m), goal: goals(ui, [['move', '通电，看导体棒怎样运动'], ['revI', '只改变电流方向'], ['revB', '只改变磁场方向'], ['osc', '没有换向器时，线圈能连续转动吗'], ['run', '装上换向器，让线圈连续转动']]) };
+        W = { dropDir: () => { if (pend && !pend.cmp) { S.seen.delete(pend.key); pend = null; dirQ.el.hidden = true; } }, asking: () => !!pend, askDir: (key, dir) => { pend = { key, dir }; dirQ.el.hidden = false; ui.status(`电流${key[0] === '-' ? '从 a 到 b' : '从 b 到 a'}，磁场${key.endsWith('-1') ? '上 S 下 N' : '上 N 下 S'}。导体棒往哪边滚？`); }, syncComm: () => cm.set(S.comm ? 1 : 0), status: (m) => ui.status(m), goal: goals(ui, [['move', '通电，看导体棒怎样运动'], ['revI', '只改变电流方向'], ['revB', '只改变磁场方向'], ['osc', '没有换向器时，线圈能连续转动吗'], ['run', '装上换向器，让线圈连续转动']]) };
         ui.status('导体棒 ab 放在蹄形磁体的磁场里。<b>点开关</b>通电，看它怎样运动。');
       },
       update(dt) {
         const h = Math.min(dt, 1 / 30);
-        // 磁场：上 N 下 S 时磁场竖直向下（Bflip = 1）；电流从 a 到 b 为 +x（Iflip = 1）。F = I L × B
+        // 磁场：上 N 下 S 时磁场竖直向下（Bflip = 1）。电源正极（+x 端）接右边导轨、也就是导体棒的 b 端，
+        // 所以 Iflip = 1 时电流从 b 到 a，沿 −x。F = I L × B
         if (S.scene === 'rod') {
-          const Ix = S.Iflip, By = -S.Bflip;            // I 沿 x，B 沿 y → F = Ix·By (x̂×ŷ = ẑ)
+          const Ix = -S.Iflip, By = -S.Bflip;            // I 沿 x，B 沿 y → F = Ix·By (x̂×ŷ = ẑ)
           const under = S.rodZ + 0.01 < 0.008 && S.rodZ + 0.01 > -0.062;       // 只有在两个磁极之间才有磁场
           const F = S.on && under ? Ix * By * 0.6 : 0;
           S.rodV += (F - S.rodV * 1.5) * h; S.rodZ += S.rodV * h * 0.12;
@@ -182,11 +201,11 @@ export default {
           }
         } else {
           tAB.forEach((t) => t.loc(group, 0, -9, 0)); tTop.loc(group, 0, -9, 0); tBot.loc(group, 0, -9, 0);
-          tNS[0].loc(group, 0.07, 0.09, 0).text('N'); tNS[1].loc(group, -0.07, 0.09, 0).text('S');
-          // 磁场沿 −x（N 在右）。线圈平面与磁场夹角 θ（绕 z 轴转）。τ = k·I·cosθ，换向器让 I 的符号跟着 cosθ 走
+          tNS[0].loc(group, 0.07, 0.09, 0).text(S.Bflip > 0 ? 'N' : 'S'); tNS[1].loc(group, -0.07, 0.09, 0).text(S.Bflip > 0 ? 'S' : 'N');
+          // 磁场沿 −x（N 在右，Bflip = 1）；磁极对调就沿 +x。线圈平面与磁场夹角 θ（绕 z 轴转）。τ = k·I·B·cosθ，换向器让 I 的符号跟着 cosθ 走
           let I = S.on ? S.Iflip : 0;
           if (S.comm && S.on) I = Math.sign(Math.cos(S.th) || 1) * S.Iflip;
-          const tau = 120 * I * Math.cos(S.th);
+          const tau = 120 * I * S.Bflip * Math.cos(S.th);
           if (!S.hold) {
             S.w += (tau - S.w * (S.comm ? 1.2 : 1.8)) * h;
             if (!S.on && Math.abs(S.w) < 0.3) S.w *= 0.9;
@@ -196,15 +215,16 @@ export default {
           }
           coil.rotation.z = S.th; if (S.comm) comm.rotation.z = S.th;
           // 两条边受的力（竖直方向，大小不变、方向相反）
-          const r = 0.035, F = 0.025 * I;
+          const r = 0.035, F = 0.025 * I * S.Bflip;
           const pa = new THREE.Vector3(-r * Math.cos(S.th), 0.045 - r * Math.sin(S.th), 0.03), pc = new THREE.Vector3(r * Math.cos(S.th), 0.045 + r * Math.sin(S.th), 0.03);
           fArrows[0].visible = fArrows[1].visible = S.on && !!F;
-          if (F) { fArrows[0].set(pa, new THREE.Vector3(0, F, 0)); fArrows[1].set(pc, new THREE.Vector3(0, -F, 0)); }
+          // 正极 → 右电刷 → cd 边由外向里（−z）→ ab 边由里向外（+z）；B 沿 −x：cd 受力向上、ab 向下（I = 1、Bflip = 1 时）
+          if (F) { fArrows[0].set(pa, new THREE.Vector3(0, -F, 0)); fArrows[1].set(pc, new THREE.Vector3(0, F, 0)); }
           if (S.on && !S.comm && S.swings > 4 && Math.abs(S.w) < 0.5 && !S.seen.has('osc')) { S.seen.add('osc'); W?.goal.done('osc'); status('线圈转过平衡位置后，受到的力反过来阻碍它，来回摆了几下，停在<b>平衡位置</b>（线圈平面和磁场垂直）。它不能连续转动。'); }
           if (S.on && S.comm && S.turned > Math.PI * 4 && !S.seen.has('run')) { S.seen.add('run'); W?.goal.done('run'); status('装上换向器，线圈<b>连续转动</b>起来了：每转过平衡位置，换向器就改变线圈中的电流方向。这就是直流电动机。'); }
         }
       },
-      debug: { S, toggle, flipI, flipB, setScene },
+      debug: { S, toggle, flipI, flipB, setScene, fArrows },
     };
   },
 };
