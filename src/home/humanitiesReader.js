@@ -5,6 +5,7 @@ import { PageTextures } from '../book/PageTextures.js';
 import { h } from '../ui/Panel.js';
 import { viewport } from '../ui/viewport.js';
 import { humanitiesHref } from './humanitiesRoute.js';
+import volMeta from './folio/covers/meta.json';
 import './humanitiesReader.css';
 
 // 与长卷共用同源、由读者主动保存的原版 PDF。没有库时不创建，也不写入临时选取的文件。
@@ -25,28 +26,20 @@ function savedCopy(key) {
   }).catch(() => null);
 }
 
-async function verifiedPDF(file, volume) {
-  if (!crypto.subtle) throw Error('请用 HTTPS 或 localhost 打开书桌，以便核对教材版本。');
-  const size = file.size ?? file.byteLength;
-  if (!size || size > 512 * 1024 * 1024) throw Error('请选择 512 MB 以内的完整教材 PDF。');
-  const data = file instanceof ArrayBuffer ? file : await file.arrayBuffer();
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
-  if (hash !== volume.hash || hash.slice(0, 16) !== volume.key) {
-    throw Error('文件与这册教材的版本不符，请重新选择。');
-  }
-  return data;
-}
-
 export async function openHumanitiesReader(stage, volume, subject, { group, ui }) {
   const title = [volume.edition, volume.subject, volume.title].join(' · ');
+  const pages = volMeta[volume.key].pages;
   const dialog = h('dialog', { class: 'folio-reader', 'aria-label': title });
   const back = h('button', { type: 'button', onclick: () => dialog.close() }, '‹ 收起');
   const link = h('a', { href: humanitiesHref(subject, volume.key) }, '入卷看关联 ›');
   const file = h('input', { type: 'file', accept: '.pdf,application/pdf', hidden: true });
   const choose = h('button', { type: 'button', hidden: true, onclick: () => file.click() }, '选择本机 PDF');
+  const proceed = h('button', { type: 'button', hidden: true, onclick: () => openBook() }, '仍然使用');
   const status = h('p', { role: 'status' }, '正在查找本机课本…');
-  const picker = h('section', {}, h('strong', {}, title), file, choose, status,
+  const picker = h('section', {},
+    h('div', {}, h('strong', {}, volume.subject + ' ' + volume.title),
+      h('p', { class: 'folio-edition' }, volume.edition + ' · 参考页数 ' + pages + ' 页')),
+    file, status, h('div', { class: 'folio-actions' }, proceed, choose),
     h('small', {}, '仅在本机读取，不会上传。'));
   dialog.append(h('header', {}, back, h('b', {}, title), link), picker);
   const previous = { visible: group.visible, hidden: ui.hidden, calm: stage.calm, resize: stage.onResize };
@@ -55,23 +48,50 @@ export async function openHumanitiesReader(stage, volume, subject, { group, ui }
   let source, book, textures;
   const localStage = { scene: stage.scene, updaters: new Set() };
 
+  function retry(message) {
+    source?.pdf.loadingTask.destroy().catch(() => {});
+    source = null;
+    status.textContent = message;
+    choose.textContent = '重新选择';
+    choose.hidden = choose.disabled = false;
+    proceed.hidden = true;
+  }
+
+  // 书桌只翻阅原文件。长卷另行核对教材版本和选区，不把页数相同当成精确匹配。
   async function load(f) {
     if (!dialog.open) return;
     choose.disabled = true;
-    let data;
+    proceed.hidden = true;
+    source?.pdf.loadingTask.destroy().catch(() => {});
+    source = null;
+    const size = f.size ?? f.byteLength;
+    if (!size || size > 512 * 1024 * 1024) return retry('请选择 512 MB 以内的完整教材 PDF。');
     try {
-      status.textContent = '正在核对教材版本…';
-      data = await verifiedPDF(f, volume);
-    } catch (error) {
-      status.textContent = error.message;
-      choose.hidden = choose.disabled = false;
-      return;
-    }
-    if (!dialog.open) return;
-    try {
-      status.textContent = '正在打开课本…';
+      status.textContent = '正在读取课本…';
+      const data = f instanceof ArrayBuffer ? f : await f.arrayBuffer();
+      if (!dialog.open) return;
       source = await PdfSource.open(volume.key, data);
       if (!dialog.open) { await source.pdf.loadingTask.destroy(); return; }
+    } catch (error) {
+      return retry(error.name === 'PasswordException' ? '这份 PDF 有密码保护，请先解锁后再导入。'
+        : '无法打开课本，请重新选择完整的 PDF。');
+    }
+    if (source.pageCount !== pages) {
+      status.textContent = `这份 PDF 有 ${source.pageCount} 页，页码可能与教材不同。`;
+      choose.textContent = '重新选择';
+      choose.hidden = choose.disabled = false;
+      proceed.hidden = false;
+      return;
+    }
+    await openBook();
+  }
+
+  async function openBook() {
+    if (!dialog.open || !source || book) return;
+    choose.disabled = true;
+    proceed.hidden = true;
+    status.textContent = '正在打开课本…';
+    try {
       const first = await source.pdf.getPage(1);
       const { width, height } = first.getViewport({ scale: 1 });
       if (!dialog.open) return;
@@ -98,10 +118,7 @@ export async function openHumanitiesReader(stage, volume, subject, { group, ui }
     } catch {
       if (!dialog.open) return;
       if (book) { dialog.close(); return; }
-      source?.pdf.loadingTask.destroy().catch(() => {});
-      source = null;
-      status.textContent = '无法打开课本，请重新选择完整的 PDF。';
-      choose.hidden = choose.disabled = false;
+      retry('无法打开课本，请重新选择完整的 PDF。');
     }
   }
 
@@ -116,7 +133,7 @@ export async function openHumanitiesReader(stage, volume, subject, { group, ui }
     };
     savedCopy(volume.key).then(f => {
       if (f) return load(f);
-      status.textContent = '请选择与上方版本一致的教材。';
+      status.textContent = '';
       choose.hidden = false;
     });
     await closed;
